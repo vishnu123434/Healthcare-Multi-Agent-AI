@@ -66,9 +66,10 @@ class GraphState(TypedDict):
     plan: dict
     queries: list
 
-#-------------------------
-#  Rewrite-query Agent
-#-------------------------
+# -------------------------
+# Memory / Rewrite Agent
+# -------------------------
+
 def rewrite_query(state):
 
     print("\nMemory Agent...\n")
@@ -76,7 +77,9 @@ def rewrite_query(state):
     history = "\n".join(conversation_history[-6:])
 
     prompt = f"""
-You are a Memory Agent.
+You are a Query Rewrite Agent.
+
+Your ONLY responsibility is pronoun resolution.
 
 Previous Conversation:
 {history}
@@ -84,92 +87,311 @@ Previous Conversation:
 Current Question:
 {state["question"]}
 
-If the question contains pronouns like:
+IMPORTANT RULES
+
+1. Rewrite ONLY if the CURRENT QUESTION contains one of these words:
+
 - it
 - its
 - they
+- them
 - their
 - this disease
 - this condition
+- this illness
+- these
+- those
 
-Rewrite the question by replacing the pronoun with the correct disease/topic from the previous conversation.
+2. If NONE of these words appear,
+RETURN THE ORIGINAL QUESTION EXACTLY.
 
-If the question is already complete, return it unchanged.
+3. NEVER rewrite a complete question.
 
-Return ONLY the rewritten question.
+4. NEVER add diseases from previous conversation.
+
+5. NEVER combine multiple diseases.
+
+6. NEVER infer relationships.
+
+7. NEVER add words like:
+   - related to
+   - in diabetes
+   - in hypertension
+   - associated with
+   - for diabetes patients
+   - regarding hypertension
+
+8. NEVER paraphrase.
+
+9. If the user asks:
+
+What is hypertension?
+
+Return EXACTLY
+
+What is hypertension?
+
+10. If the user asks:
+
+Explain infection control
+
+Return EXACTLY
+
+Explain infection control
+
+11. If previous conversation is
+
+User:
+What is diabetes?
+
+Current:
+What are its symptoms?
+
+Return:
+
+What are diabetes symptoms?
+
+12. If previous conversation is
+
+User:
+Explain hypertension
+
+Current:
+How is it treated?
+
+Return:
+
+How is hypertension treated?
+
+13. Output ONLY the rewritten question.
+
+No explanations.
+No markdown.
+No quotes.
 """
 
     rewritten = llm.invoke(prompt).content.strip()
 
-    print("Rewritten Query:", rewritten)
+    # Remove accidental quotes
+    rewritten = rewritten.strip('"').strip("'")
+
+    # Safety check:
+    # If the original question has NO pronouns,
+    # ignore the LLM output and keep the original.
+
+    pronouns = [
+        " it ",
+        " its ",
+        " they ",
+        " them ",
+        " their ",
+        "this disease",
+        "this condition",
+        "this illness",
+        "these",
+        "those"
+    ]
+
+    original = " " + state["question"].lower() + " "
+
+    has_pronoun = any(p in original for p in pronouns)
+
+    if not has_pronoun:
+        rewritten = state["question"]
+
+    print("Original :", state["question"])
+    print("Rewritten:", rewritten)
 
     return {
-    "question": rewritten,
-    "context": "",
-    "answer": "",
-    "sources": [],
-    "verified": False
-}
-#------------------------------
-# Planner Agent
-#-----------------------------
+        "question": rewritten,
+        "context": "",
+        "answer": "",
+        "sources": [],
+        "verified": False
+    }
+#------------
 import json
+import re
 
 def planner(state):
 
     print("\nPlanning Agent...\n")
 
     prompt = f"""
-You are a Planning Agent.
+You are a Healthcare Planning Agent.
 
-Analyze the user's healthcare question carefully.
+Your ONLY job is to classify the CURRENT user question.
 
-Your job is to identify ONLY the information the user is asking for.
+DO NOT answer the question.
 
-Rules:
+DO NOT use previous conversation.
 
-1. If the user asks "What is diabetes?"
-Return ONLY:
-- Definition
+DO NOT infer related diseases.
 
-2. If the user asks for symptoms,
-Return ONLY:
-- Symptoms
+DO NOT infer relationships.
 
-3. If the user asks for causes,
-Return ONLY:
-- Causes
+DO NOT expand the question.
 
-4. If the user asks for prevention,
-Return ONLY:
-- Prevention
+DO NOT add diseases that are medically related.
 
-5. If the user asks for treatment,
-Return ONLY:
-- Treatment
+Use ONLY the CURRENT QUESTION.
 
-6. If the user asks for complications,
-Return ONLY:
-- Complications
+--------------------------------
 
-7. If the user asks "Tell me everything about diabetes" or "Explain diabetes",
-then include all relevant subtopics.
+Identify:
 
-Do NOT include extra subtopics that the user did not ask for.
+1. Topic
+2. Intent
+3. Topics (if multiple diseases/topics exist)
+4. Required Subtopics
+5. 2-3 Search Queries
 
-Return ONLY valid JSON in this format:
+--------------------------------
 
-{{
-    "intent":"Definition",
-    "topic":"Diabetes",
-    "subtopics":["Definition"],
-    "queries":[
-        "what is diabetes",
-        "diabetes definition"
-    ]
-}}
+Rules
+
+• Topic must be exactly what the user asks.
+
+• Never invent another disease.
+
+• Never append another disease.
+
+• Never combine topics unless the question explicitly contains multiple topics.
+
+• Never assume context from previous questions.
+
+--------------------------------
 
 Question:
+What is diabetes?
+
+Return
+
+{{
+"intent":"Definition",
+"topic":"Diabetes",
+"topics":["Diabetes"],
+"subtopics":["Definition"],
+"queries":[
+"what is diabetes",
+"diabetes definition"
+]
+}}
+
+--------------------------------
+
+Question:
+What are diabetes symptoms?
+
+Return
+
+{{
+"intent":"Symptoms",
+"topic":"Diabetes",
+"topics":["Diabetes"],
+"subtopics":["Symptoms"],
+"queries":[
+"diabetes symptoms",
+"symptoms of diabetes"
+]
+}}
+
+--------------------------------
+
+Question:
+Explain diabetes
+
+Return
+
+{{
+"intent":"Explanation",
+"topic":"Diabetes",
+"topics":["Diabetes"],
+"subtopics":[
+"Definition",
+"Symptoms",
+"Causes",
+"Treatment",
+"Prevention",
+"Complications"
+],
+"queries":[
+"diabetes overview",
+"diabetes complete guide"
+]
+}}
+
+--------------------------------
+
+Question:
+Explain infection control
+
+Return
+
+{{
+"intent":"Explanation",
+"topic":"Infection Control",
+"topics":["Infection Control"],
+"subtopics":[
+"Definition",
+"Methods",
+"Prevention",
+"Guidelines"
+],
+"queries":[
+"infection control",
+"infection control guidelines",
+"infection prevention"
+]
+}}
+
+--------------------------------
+
+Question:
+Explain infection control in diabetes and hypertension
+
+Return
+
+{{
+"intent":"Explanation",
+"topic":"Infection Control",
+"topics":[
+"Diabetes",
+"Hypertension"
+],
+"subtopics":[
+"Definition",
+"Methods",
+"Prevention",
+"Guidelines"
+],
+"queries":[
+"infection control in diabetes",
+"infection control in hypertension",
+"infection control diabetes hypertension"
+]
+}}
+
+--------------------------------
+
+Return ONLY valid JSON.
+
+Format:
+
+{{
+"intent":"",
+"topic":"",
+"topics":[],
+"subtopics":[],
+"queries":[]
+}}
+
+No markdown.
+
+No explanation.
+
+Question:
+
 {state["question"]}
 """
 
@@ -178,13 +400,23 @@ Question:
     print("\nRaw Planner Output:")
     print(response.content)
 
-    # Remove markdown if LLM returns ```json ... ```
     text = response.content.strip()
 
     if text.startswith("```"):
-        text = text.replace("```json", "").replace("```", "").strip()
+        text = text.replace("```json", "")
+        text = text.replace("```", "")
+        text = text.strip()
 
-    plan = json.loads(text)
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+
+    if not match:
+        raise ValueError(f"Planner returned invalid JSON:\n{text}")
+
+    plan = json.loads(match.group())
+
+    # Ensure 'topics' always exists
+    if "topics" not in plan or not plan["topics"]:
+        plan["topics"] = [plan["topic"]]
 
     print("\nPlanner Result:")
     print(plan)
@@ -198,12 +430,11 @@ Question:
         "sources": [],
         "verified": False
     }
-#----------------------------
+#------------------------------
 def router(state):
 
     print("\nRouter Agent...\n")
 
-    # Use the planner's topic directly
     category = state["plan"]["topic"]
 
     print("Selected Category:", category)
@@ -227,12 +458,13 @@ def retrieve(state):
 
     print("\nRetriever Agent...\n")
 
-    category = state["category"].lower()
+    categories = state.get("categories") or [state["category"]]
+    categories = [c.lower() for c in categories]
 
     print("=" * 60)
-    print("Selected Category :", state["category"])
+    print("Selected Categories:", categories)
     print("=" * 60)
-    print("Searching Category:", category)
+    print("Searching Category Keywords:", categories)
 
     # -------------------------
     # Retrieve documents
@@ -302,16 +534,7 @@ def retrieve(state):
 
         source = doc.metadata.get("source", "").lower()
 
-        if "diabetes" in category and "diabetes" in source:
-            filtered_docs.append(doc)
-
-        elif "hypertension" in category and "hypertension" in source:
-            filtered_docs.append(doc)
-
-        elif "infection" in category and "infection" in source:
-            filtered_docs.append(doc)
-
-        elif "general" in category:
+        if any(cat in source for cat in categories):
             filtered_docs.append(doc)
 
     if filtered_docs:
@@ -522,28 +745,30 @@ app = graph.compile()
 # -------------------------
 # Run
 # -------------------------
-print("\nHealthcare Multi-Agent AI Started")
-print("Type exit to quit\n")
+if __name__ == "__main__":
 
-while True:
+    print("\nHealthcare Multi-Agent AI Started")
+    print("Type exit to quit\n")
 
-    question = input("You : ")
+    while True:
 
-    if question.lower() == "exit":
-        break
+        question = input("You : ")
 
-    result = app.invoke(
-        {
-            "question": question
-        }
-    )
+        if question.lower() == "exit":
+            break
 
-    print("\nAI:\n")
-    print(result["answer"])
+        result = app.invoke(
+            {
+                "question": question
+            }
+        )
 
-    print("\nSources Used:\n")
+        print("\nAI:\n")
+        print(result["answer"])
 
-    for source in result["sources"]:
-        print("•", source)
+        print("\nSources Used:\n")
 
-    print("\n" + "=" * 80 + "\n")
+        for source in result["sources"]:
+            print("•", source)
+
+        print("\n" + "=" * 80 + "\n")

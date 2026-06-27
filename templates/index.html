@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Healthcare Multi-Agent AI</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+
+</head>
+
+<body>
+
+<div class="container">
+
+    <div class="header">
+        <h1>Healthcare Multi-Agent AI</h1>
+        <p>Ask healthcare questions powered by Multi-Agent RAG</p>
+    </div>
+
+    <div id="chat-box" class="chat-box">
+
+        <div class="bot-message">
+            👋 Hello! Ask me anything about healthcare.
+        </div>
+
+    </div>
+
+    <div class="input-area">
+
+        <input
+            id="question"
+            type="text"
+            placeholder="Type your healthcare question..."
+        >
+
+        <button id="sendBtn">
+            Send
+        </button>
+
+    </div>
+
+</div>
+
+<script src="{{ url_for('static', filename='script.js') }}"></script>
+
+</body>
+
+</html>
