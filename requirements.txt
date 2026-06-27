@@ -1,0 +1,14 @@
+langchain
+langgraph
+langchain-groq
+chromadb
+pypdf
+sentence-transformers
+fastapi
+uvicorn
+streamlit
+python-dotenv
+graphviz
+pandas
+numpy
+matplotlib
